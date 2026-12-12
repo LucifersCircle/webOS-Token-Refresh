@@ -11,7 +11,12 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-with patch.dict(os.environ, {'ENCRYPTION_KEY': Fernet.generate_key().decode()}):
+_bootstrap_directory = tempfile.TemporaryDirectory()
+_bootstrap_database = str(Path(_bootstrap_directory.name) / 'bootstrap.db')
+with patch.dict(os.environ, {
+    'ENCRYPTION_KEY': Fernet.generate_key().decode(),
+    'DB_FILE': _bootstrap_database,
+}):
     server = importlib.import_module('app')
 
 KEY = 'Ab' * 32

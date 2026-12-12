@@ -6,6 +6,7 @@ from contextlib import closing
 
 from flask import Flask, request, jsonify, render_template_string
 from cryptography.fernet import Fernet
+from database import initialize_database, connect_database
 
 app = Flask(__name__)
 
@@ -16,33 +17,14 @@ if not encryption_key:
 
 cipher = Fernet(encryption_key.encode())
 
-# Database file path
-DB_FILE = '/usr/src/app/db/keys.db'
+DB_FILE = os.getenv('DB_FILE', '/usr/src/app/db/keys.db')
 
-# Function to initialize the database if it doesn't exist
+# Keep the compatibility wrapper while delegating schema setup to the shared module.
 def initialize_db():
-    print(f"Initializing database at: {DB_FILE}", flush=True)
-    if os.path.exists(DB_FILE) and not os.path.isfile(DB_FILE):
-        print(f"Error: {DB_FILE} exists but is not a file and cannot be removed automatically.", flush=True)
-        print("Please remove it manually and restart the application.", flush=True)
-        return
+    initialize_database(DB_FILE)
 
-    if not os.path.exists(DB_FILE):
-        print(f"Database file does not exist. Creating a new one at: {DB_FILE}", flush=True)
-    try:
-        conn = sqlite3.connect(DB_FILE)
-        conn.execute('''
-        CREATE TABLE IF NOT EXISTS keys (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            encrypted_key BLOB NOT NULL,
-            key_hash TEXT NOT NULL
-        )
-        ''')
-        conn.commit()
-        conn.close()
-        print("Database initialized successfully.", flush=True)
-    except Exception as e:
-        print(f"Error initializing database: {e}", flush=True)
+# Gunicorn imports app:app. Complete initialization during import, before requests.
+initialize_db()
 
 # HTML template for the landing page
 HTML_TEMPLATE = """
@@ -209,9 +191,10 @@ def manage_key():
             message = "invalid token format - accepts 64-character alphanumeric tokens"
             return render_template_string(HTML_TEMPLATE, message=message)
 
+        conn = None
         try:
             key_hash = hashlib.sha256(key.encode()).hexdigest()
-            conn = sqlite3.connect(DB_FILE)
+            conn = connect_database(DB_FILE)
 
             if action == 'add':
                 cursor = conn.execute("SELECT COUNT(*) FROM keys WHERE key_hash = ?", (key_hash,))
@@ -260,6 +243,9 @@ def manage_key():
                 return jsonify({'error': str(e)}), 500
             message = f"an error occurred: {e}"
             return render_template_string(HTML_TEMPLATE, message=message)
+        finally:
+            if conn is not None:
+                conn.close()
 
     # Render HTML for GET requests
     return render_template_string(HTML_TEMPLATE, message=message)
@@ -267,5 +253,4 @@ def manage_key():
 
 
 if __name__ == '__main__':
-    initialize_db() # Initialize database on startup
     app.run(host='0.0.0.0', port=5000)

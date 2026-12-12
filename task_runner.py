@@ -1,14 +1,16 @@
 import os
 import time
 import sqlite3
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 import requests
 from cryptography.fernet import Fernet
+from database import initialize_database, connect_database
 
 # Base configuration
 base_url = "https://developer.lge.com/secure/ResetDevModeSession.dev?sessionToken="
 interval = int(os.getenv('SCRIPT_INTERVAL', 86400))  # Default to 24 hours if not set
-db_file = '/usr/src/app/db/keys.db'
+db_file = os.getenv('DB_FILE', '/usr/src/app/db/keys.db')
 batch_size = 100  # Number of keys to process in each batch
 
 # Load encryption key
@@ -17,11 +19,13 @@ if not encryption_key:
     raise RuntimeError("ENCRYPTION_KEY environment variable is not set.")
 cipher = Fernet(encryption_key.encode())
 
+# Both services use the same schema setup. Fail task startup if it cannot initialize.
+initialize_database(db_file)
+
 # Initialize database connection
 def get_db_connection():
     try:
-        conn = sqlite3.connect(db_file)
-        return conn
+        return connect_database(db_file)
     except sqlite3.Error as e:
         print(f"Database connection error: {e}", flush=True)
         return None
@@ -32,10 +36,10 @@ def fetch_encrypted_keys(offset, limit):
     if conn is None:
         return []
     try:
-        cursor = conn.cursor()
-        cursor.execute("SELECT encrypted_key FROM keys LIMIT ? OFFSET ?", (limit, offset))
-        rows = cursor.fetchall()
-        conn.close()
+        with closing(conn):
+            cursor = conn.cursor()
+            cursor.execute("SELECT encrypted_key FROM keys LIMIT ? OFFSET ?", (limit, offset))
+            rows = cursor.fetchall()
         return [row[0] for row in rows]
     except sqlite3.Error as e:
         print(f"Error fetching keys: {e}", flush=True)

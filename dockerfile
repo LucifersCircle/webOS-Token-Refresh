@@ -2,7 +2,7 @@ FROM python:3.10-slim
 
 WORKDIR /usr/src/app
 
-RUN adduser --disabled-password --gecos "" appuser
+RUN adduser --uid 1000 --disabled-password --gecos "" appuser
 
 COPY . .
 
@@ -14,4 +14,4 @@ USER appuser
 
 ENV APP_SCRIPT="app:app"
 
-CMD ["sh", "-c", "if [ \"$APP_SCRIPT\" = \"app:app\" ]; then gunicorn -w 4 -b 0.0.0.0:5000 $APP_SCRIPT; else python $APP_SCRIPT; fi"]
+CMD ["sh", "-c", "if [ \"$APP_SCRIPT\" = \"app:app\" ]; then gunicorn --preload -w 4 -b 0.0.0.0:5000 $APP_SCRIPT; else python $APP_SCRIPT; fi"]
